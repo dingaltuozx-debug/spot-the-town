@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spot the Town · 小镇找不同</title>
+<style>
+  :root{
+    --paper:#f6f1e7; --ink:#26352f; --red:#c8402a; --teal:#1f7a6d;
+    --sand:#e9dfc9; --line:#d8cdb2; --card:#fffdf6;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  header{
+    display:flex; align-items:baseline; gap:16px; flex-wrap:wrap;
+    padding:18px 28px 6px; max-width:1180px; margin:0 auto;
+  }
+  h1{font-size:34px; margin:0; letter-spacing:.5px}
+  h1 .en{color:var(--teal)}
+  .sub{color:#6b7263; font-size:14px}
+  main{max-width:1180px; margin:0 auto; padding:10px 28px 28px}
+  .bar{
+    display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+    margin:8px 0 14px;
+  }
+  .tabs{display:flex; gap:8px}
+  button{
+    font:inherit; cursor:pointer; border:1.5px solid var(--ink);
+    background:var(--card); color:var(--ink); border-radius:999px;
+    padding:7px 16px; font-size:14px;
+  }
+  button:hover{background:var(--sand)}
+  button.on{background:var(--ink); color:var(--paper)}
+  button:disabled{opacity:.4; cursor:default}
+  button:focus-visible{outline:3px solid var(--teal); outline-offset:2px}
+  .stats{
+    margin-left:auto; display:flex; gap:18px; font-size:15px;
+    font-variant-numeric:tabular-nums; flex-wrap:wrap;
+  }
+  .stats b{font-size:19px}
+  .stats .remain b{color:var(--red)}
+  .board{display:grid; grid-template-columns:1fr 1fr; gap:18px}
+  @media (max-width:760px){ .board{grid-template-columns:1fr} }
+  figure{margin:0}
+  figcaption{
+    font-size:13px; letter-spacing:2px; color:#6b7263;
+    margin:0 2px 6px; display:flex; justify-content:space-between;
+  }
+  .panel{
+    position:relative; border:2px solid var(--ink); border-radius:14px;
+    overflow:hidden; background:#fdfaf2; cursor:crosshair;
+    box-shadow:0 3px 0 rgba(38,53,47,.18);
+  }
+  .panel svg{display:block; width:100%; height:auto}
+  .mark{
+    position:absolute; border:3px solid var(--red); border-radius:50%;
+    transform:translate(-50%,-50%); pointer-events:none;
+    box-shadow:0 0 0 2px rgba(255,253,246,.85);
+    animation:pop .35s ease-out;
+  }
+  @keyframes pop{ from{scale:1.7; opacity:0} to{scale:1; opacity:1} }
+  .hint-ring{
+    position:absolute; border:3px dashed var(--teal); border-radius:50%;
+    transform:translate(-50%,-50%); pointer-events:none;
+    animation:pulse .8s ease-in-out 3;
+  }
+  @keyframes pulse{ 50%{scale:1.25; opacity:.45} }
+  .miss{
+    position:absolute; transform:translate(-50%,-50%); pointer-events:none;
+    color:var(--red); font-weight:700; font-size:22px;
+    text-shadow:0 0 4px #fffdf6;
+  }
+  .shake{animation:shake .3s}
+  @keyframes shake{ 25%{transform:translateX(-4px)} 75%{transform:translateX(4px)} }
+  .cursor{
+    position:absolute; width:34px; height:34px; pointer-events:none;
+    transform:translate(-50%,-50%); display:none;
+  }
+  .cursor::before,.cursor::after{
+    content:""; position:absolute; background:var(--teal);
+  }
+  .cursor::before{left:50%; top:0; width:2px; height:100%; margin-left:-1px}
+  .cursor::after{top:50%; left:0; height:2px; width:100%; margin-top:-1px}
+  .cursor .ring{
+    position:absolute; inset:6px; border:2px solid var(--teal);
+    border-radius:50%; background:rgba(31,122,109,.08);
+  }
+  .msg{
+    min-height:26px; margin:14px 2px 0; font-size:16px;
+  }
+  .msg.good{color:var(--teal); font-weight:600}
+  .keys{color:#6b7263; font-size:13px; margin-top:4px}
+  .settle{
+    display:none; margin-top:16px; border:2px solid var(--ink);
+    border-radius:14px; background:var(--card); padding:18px 22px;
+    align-items:center; gap:20px; flex-wrap:wrap;
+  }
+  .settle.show{display:flex}
+  .settle .big{font-size:24px; font-weight:700}
+  .settle .detail{color:#6b7263; font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="en">Spot the Town</span> · 小镇找不同</h1>
+  <span class="sub">三处小镇风景，每关藏了 7 处不同，点出来吧</span>
+</header>
+<main>
+  <div class="bar">
+    <nav class="tabs" id="tabs" aria-label="关卡"></nav>
+    <button id="hintBtn" type="button">提示 (H)</button>
+    <button id="restartBtn" type="button">重玩 (R)</button>
+    <div class="stats">
+      <span>已找到 <b id="foundN">0</b>/7</span>
+      <span class="remain">还剩 <b id="remainN">7</b></span>
+      <span>用时 <b id="timeN">00:00</b></span>
+      <span>失误 <b id="missN">0</b></span>
+      <span>提示 <b id="hintN">3</b></span>
+    </div>
+  </div>
+  <div class="board">
+    <figure>
+      <figcaption><span>原图 ORIGINAL</span><span id="nameA"></span></figcaption>
+      <div class="panel" id="panelA" role="img" aria-label="原图，点击找不同"></div>
+    </figure>
+    <figure>
+      <figcaption><span>找不同 SPOT IT</span><span id="nameB"></span></figcaption>
+      <div class="panel" id="panelB" role="img" aria-label="对比图，点击找不同"></div>
+    </figure>
+  </div>
+  <p class="msg" id="msg">点任意一张图的任意位置，找找哪里不一样。</p>
+  <p class="keys">键盘：方向键移动准星，Enter 确认，H 提示，R 重玩，1 / 2 / 3 换关。</p>
+  <section class="settle" id="settle" aria-live="polite">
+    <span class="big" id="settleTitle">过关！</span>
+    <span class="detail" id="settleDetail"></span>
+    <button id="nextBtn" type="button">下一关 →</button>
+  </section>
+</main>
+<script>
+"use strict";
+/* Spot the Town — a spot-the-difference game drawn entirely with inline SVG.
+   Each scene is a function of one flag: alt=false draws the original,
+   alt=true draws the same town with seven things changed. The difference
+   list for a level holds the centre of each change in the 400x300
+   viewBox, so a click on either panel can be tested against it. */
+const W = 400, H = 300;
+
+/* ---------- tiny SVG helpers ---------- */
+const R = (x,y,w,h,fill,extra="") =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${extra}/>`;
+const C = (cx,cy,r,fill,extra="") =>
+  `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" ${extra}/>`;
+const E = (cx,cy,rx,ry,fill,extra="") =>
+  `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" ${extra}/>`;
+const P = (d,fill,extra="") => `<path d="${d}" fill="${fill}" ${extra}/>`;
+const L = (x1,y1,x2,y2,stroke,w=3) =>
+  `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round"/>`;
+const T = (x,y,text,size,fill,anchor="middle",weight="700") =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" text-anchor="${anchor}" font-weight="${weight}" font-family="PingFang SC,Microsoft YaHei,sans-serif">${text}</text>`;
+const cloud = (x,y,s=1,fill="#ffffff") =>
+  `<g fill="${fill}" opacity=".92"><ellipse cx="${x}" cy="${y}" rx="${26*s}" ry="${11*s}"/>` +
+  `<ellipse cx="${x-16*s}" cy="${y+3*s}" rx="${16*s}" ry="${8*s}"/>` +
+  `<ellipse cx="${x+17*s}" cy="${y+3*s}" rx="${17*s}" ry="${8*s}"/></g>`;
+const tree = (x,y,s=1,leaf="#4d8f5a",fruit=null) => {
+  let g = R(x-3*s,y-26*s,6*s,28*s,"#7a5230");
+  g += C(x,y-44*s,24*s,leaf) + C(x-18*s,y-30*s,16*s,leaf) + C(x+18*s,y-30*s,16*s,leaf);
+  if (fruit) for (const [dx,dy] of [[-14,-48],[6,-58],[16,-36],[-4,-34],[22,-50]])
+    g += C(x+dx*s,y+dy*s,4*s,fruit);
+  return g;
+};
+const house = (x,y,w,h,wall,roof,litWindows) => {
+  let g = R(x,y,w,h,wall);
+  g += P(`M${x-6} ${y} L${x+w/2} ${y-26} L${x+w+6} ${y} Z`, roof);
+  g += R(x+w/2-8,y+h-30,16,30,"#6b4a2f");
+  for (let i=0;i<2;i++) for (let j=0;j<2;j++) {
+    const wx = x+10+i*(w-30), wy = y+12+j*26;
+    g += R(wx,wy,14,16, litWindows ? "#ffd66e" : "#bcd6dd", `stroke="#8a7a5c" stroke-width="1.5"`);
+  }
+  return g;
+};
+const lamp = (x,y,on) => {
+  let g = R(x-2,y-44,4,44,"#3c4a44");
+  if (on) g += C(x,y-52,15,"#ffe9a8",`opacity=".55"`);
+  g += C(x,y-52,7, on ? "#ffcf4d" : "#cfd4cc", `stroke="#3c4a44" stroke-width="2"`);
+  return g;
+};
+
+/* ---------- level 1: riverside town ---------- */
+function sceneRiverside(alt){
+  let s = "";
+  s += R(0,0,W,196,"#bfe3ec");                       // sky
+  s += P("M0 196 L70 118 L138 196 Z","#8fb996");      // hills
+  s += P("M96 196 L196 96 L292 196 Z","#7aa887");
+  s += P("M252 196 L336 126 L400 196 Z","#93b795");
+  /* diff 1: sun loses its rays and turns pale */
+  if (!alt) for (let i=0;i<8;i++){
+    const a = i*Math.PI/4;
+    s += L(52+Math.cos(a)*26, 48+Math.sin(a)*26, 52+Math.cos(a)*36, 48+Math.sin(a)*36, "#f2a93b", 4);
+  }
+  s += C(52,48,21, alt ? "#f6d492" : "#ffc63f", `stroke="#e8940f" stroke-width="2"`);
+  s += cloud(150,42) + cloud(300,34,.8);
+  if (!alt) s += cloud(352,74,.62);                   // diff 2: a cloud is gone
+  s += R(0,196,W,104,"#7fc4c9");                      // river
+  for (const [x,y,w] of [[30,222,44],[120,252,56],[250,228,40],[320,266,52],[70,278,38],[200,282,46]])
+    s += L(x,y,x+w,y,"#a8dde0",3);
+  s += P("M0 196 L400 196 L400 210 L0 218 Z","#a9c98e"); // near bank
+  /* bridge across the middle */
+  s += P("M118 226 Q200 196 282 226 L282 238 Q200 210 118 238 Z","#c9b18c");
+  for (let i=0;i<7;i++) s += R(130+i*22, 214-Math.sin(i/6*Math.PI)*12, 4, 18, "#a68d64");
+  s += lamp(140,222,true);
+  s += lamp(262,222, !alt);                           // diff 3: bridge lamp goes out
+  /* houses on the far bank */
+  s += house(18,140,64,58,"#fdf3dd", alt ? "#1f7a6d" : "#c8402a", false); // diff 4: roof colour
+  s += house(300,136,70,62,"#fdeed3","#8a5a3b", alt); // diff 5: windows light up
+  s += tree(104,204,1,"#4d8f5a", alt ? "#f2c14e" : "#d64533"); // diff 6: fruit colour
+  s += tree(288,208,.8);
+  /* boat */
+  const bx=168, by=258;
+  s += P(`M${bx-34} ${by} L${bx+38} ${by} L${bx+26} ${by+16} L${bx-22} ${by+16} Z`,"#8a5a3b");
+  s += L(bx,by,bx,by-46,"#6b4a2f",4);
+  s += P(`M${bx+3} ${by-44} L${bx+3} ${by-4} L${bx+30} ${by-4} Z`, alt ? "#f08a3c" : "#fffdf6",
+         `stroke="#c9b18c" stroke-width="1.5"`);      // diff 7: sail colour
+  s += P(`M${bx-3} ${by-38} L${bx-3} ${by-4} L${bx-24} ${by-4} Z`,"#f6e7c8");
+  /* duck */
+  if (!alt){
+    s += E(322,262,13,8,"#fffdf6") + C(334,254,6,"#fffdf6") + P("M339 254 L348 257 L339 259 Z","#f08a3c");
+    s += C(336,252,1.6,"#26352f");
+  } else {
+    s += E(322,262,13,8,"#fffdf6") + C(334,254,6,"#fffdf6") + P("M339 254 L348 257 L339 259 Z","#f08a3c");
+    s += C(336,252,1.6,"#26352f");
+  }
+  return s;
+}
+
+/* ---------- level 2: neighbourhood centre ---------- */
+function sceneCentre(alt){
+  let s = "";
+  s += R(0,0,W,190,"#cdeaf2");
+  s += cloud(64,38,.85) + cloud(336,30,.7);
+  s += R(0,190,W,110,"#e5d9bd");                      // plaza paving
+  for (let i=0;i<6;i++) s += L(i*72,190,i*72-30,300,"#d5c6a4",2);
+  s += L(0,232,W,232,"#d5c6a4",2) + L(0,268,W,268,"#d5c6a4",2);
+  /* main building */
+  s += R(96,74,208,122,"#fdf6e3");
+  s += P("M88 74 L200 34 L312 74 Z","#b5542f");
+  s += R(182,140,36,56,"#7a4a2c");
+  s += R(188,148,10,40,"#a8d4dc") + R(202,148,10,40,"#a8d4dc");
+  for (let i=0;i<4;i++){
+    const wx = 112+i*48;
+    s += R(wx,92,28,30,"#bcd6dd", `stroke="#8a7a5c" stroke-width="2"`);
+    s += L(wx+14,92,wx+14,122,"#8a7a5c",2);
+  }
+  /* diff 1: the clock hands move */
+  s += C(200,62,17,"#fffdf6",`stroke="#26352f" stroke-width="3"`);
+  s += L(200,62,200,50,"#26352f",3);
+  s += alt ? L(200,62,210,68,"#c8402a",3) : L(200,62,190,68,"#c8402a",3);
+  /* diff 2: banner colour and word */
+  s += `<g><rect x="118" y="126" width="164" height="20" rx="4" fill="${alt ? "#1f7a6d" : "#c8402a"}"/>` +
+       T(200,141, alt ? "邻 里 中 心" : "社 区 客 厅", 13, "#fffdf6") + `</g>`;
+  /* side wings */
+  s += R(18,120,64,76,"#f7ead0") + P("M12 120 L50 96 L88 120 Z","#8a5a3b");
+  s += R(318,120,64,76,"#f7ead0") + P("M312 120 L350 96 L388 120 Z","#8a5a3b");
+  s += R(36,138,28,24,"#bcd6dd",`stroke="#8a7a5c" stroke-width="2"`);
+  s += R(336,138,28,24,"#bcd6dd",`stroke="#8a7a5c" stroke-width="2"`);
+  s += tree(52,214,.9) + tree(350,214,.9);
+  /* fountain */
+  const fx=200, fy=258;
+  s += E(fx,fy+16,58,15,"#9fd3d9",`stroke="#6fa8ad" stroke-width="2"`);
+  s += R(fx-6,fy-16,12,30,"#c9b18c");
+  s += E(fx,fy-16,22,7,"#9fd3d9",`stroke="#6fa8ad" stroke-width="2"`);
+  /* diff 3: fountain spray is taller and fuller */
+  const sprayH = alt ? 46 : 28;
+  for (const dx of [-26,-13,0,13,26])
+    s += P(`M${fx} ${fy-18} Q${fx+dx} ${fy-18-sprayH} ${fx+dx*1.7} ${fy+8}`,
+           "none", `stroke="#5fb6c4" stroke-width="3" fill="none" stroke-linecap="round"`);
+  if (alt) for (const [dx,dy] of [[-30,-34],[30,-34],[-16,-52],[16,-52],[0,-60]])
+    s += C(fx+dx,fy+dy,3,"#5fb6c4");
+  /* benches and a bicycle */
+  for (const bx of [66,300]){
+    s += R(bx,244,44,6,"#8a5a3b") + R(bx,232,44,5,"#a06a42");
+    s += R(bx+4,250,5,12,"#5c4630") + R(bx+35,250,5,12,"#5c4630");
+  }
+  /* diff 4: bicycle frame colour */
+  const bike = alt ? "#c8402a" : "#1f7a6d";
+  s += C(96,282,11,"none",`stroke="#26352f" stroke-width="3" fill="none"`);
+  s += C(130,282,11,"none",`stroke="#26352f" stroke-width="3" fill="none"`);
+  s += L(96,282,112,262,bike,4) + L(112,262,130,282,bike,4) + L(112,262,108,282,bike,4);
+  s += L(106,258,118,258,"#26352f",4) + L(128,260,134,254,"#26352f",3);
+  /* diff 5: parasol over the right bench opens */
+  s += L(322,244,322,206,"#6b4a2f",3);
+  s += alt
+    ? P("M286 210 Q322 182 358 210 Q340 200 322 210 Q304 200 286 210 Z","#f2c14e",`stroke="#d99a1f" stroke-width="2"`)
+    : P("M316 244 L322 196 L328 244 Z","#f2c14e",`stroke="#d99a1f" stroke-width="2"`);
+  /* diff 6: notice board poster */
+  s += R(24,238,30,40,"#8a5a3b");
+  s += R(28,242,22,26, alt ? "#f6d492" : "#fffdf6");
+  s += T(39,259, alt ? "市集" : "活动", 10, alt ? "#c8402a" : "#1f7a6d");
+  /* diff 7: flower bed blooms change colour */
+  s += E(352,282,34,10,"#7aa887");
+  for (const [dx,dy] of [[-22,-4],[-8,-8],[6,-5],[20,-8],[0,-2],[14,-1]])
+    s += C(352+dx,282+dy,4, alt ? "#e56b9a" : "#f6f1e7", `stroke="#c9a0b4" stroke-width="1"`);
+  return s;
+}
+
+/* ---------- level 3: old street in the morning ---------- */
+function sceneOldStreet(alt){
+  let s = "";
+  s += R(0,0,W,300,"#f3e2c2");                        // warm morning wash
+  s += R(0,0,W,120,"#f8d9a8");
+  s += C(356,42,20,"#ffb84d",`opacity=".8"`);
+  /* rooftops behind */
+  s += P("M0 96 L60 62 L128 96 Z","#9a6a4a");
+  s += P("M110 96 L196 52 L284 96 Z","#8a5a3b");
+  s += P("M262 96 L336 60 L400 96 Z","#9a6a4a");
+  for (let i=0;i<9;i++) s += L(14+i*14,88-i%3*4,26+i*14,88-i%3*4,"#7a4a2c",2);
+  /* street */
+  s += P("M0 300 L128 196 L272 196 L400 300 Z","#cbb894");
+  for (let i=0;i<5;i++){
+    const y = 214+i*20, spread = 26+i*22;
+    s += L(200-spread,y,200+spread,y,"#b39d72",2);
+  }
+  s += L(200,200,200,300,"#b39d72",2);
+  /* left shopfronts */
+  s += R(0,110,118,150,"#fdf3dd");
+  s += P("M0 110 L124 110 L108 84 L0 84 Z","#6e4a30");
+  /* diff 1: awning stripes turn teal */
+  for (let i=0;i<6;i++)
+    s += P(`M${4+i*19} 150 L${23+i*19} 150 L${19+i*19} 168 L${8+i*19} 168 Z`,
+           i%2 ? "#fffdf6" : (alt ? "#1f7a6d" : "#c8402a"));
+  s += R(14,176,86,58,"#8a5a3b");
+  s += R(20,182,34,46,"#f6d492") + R(60,182,34,46,"#f6d492");
+  /* diff 2: hanging sign character */
+  s += R(96,118,26,64,"#26352f");
+  s += T(109,146, alt ? "面" : "茶", 20, "#f6d492");
+  s += T(109,172,"馆", 20, "#f6d492");
+  /* right shopfronts */
+  s += R(282,110,118,150,"#fdeed3");
+  s += P("M276 110 L400 110 L400 84 L292 84 Z","#6e4a30");
+  for (let i=0;i<6;i++)
+    s += P(`M${284+i*19} 150 L${303+i*19} 150 L${299+i*19} 168 L${288+i*19} 168 Z`,
+           i%2 ? "#fffdf6" : "#b5542f");
+  s += R(300,176,86,58,"#7a4a2c");
+  /* diff 3: curtain in the right window */
+  s += R(308,182,32,46,"#bcd6dd");
+  s += alt ? R(308,182,32,46,"#e56b9a",`opacity=".75"`) : R(308,182,14,46,"#e56b9a",`opacity=".75"`);
+  s += R(348,182,32,46,"#f6d492");
+  /* lanterns strung across */
+  s += P("M20 96 Q200 140 380 96","none",`stroke="#6b4a2f" stroke-width="2" fill="none"`);
+  const lanternXs = [70,130,200,270,330];
+  lanternXs.forEach((x,i)=>{
+    const y = 108 + Math.sin((x-20)/360*Math.PI)*22;
+    /* diff 4: the middle lantern is missing */
+    if (alt && i===2) return;
+    s += L(x,y-8,x,y,"#6b4a2f",2);
+    s += E(x,y+11,11,13, i%2 ? "#f2c14e" : "#d64533", `stroke="#a83a28" stroke-width="1.5"`);
+    s += R(x-5,y-3,10,4,"#6b4a2f") + R(x-5,y+22,10,4,"#6b4a2f");
+  });
+  /* breakfast stall with steam */
+  s += R(138,232,56,8,"#8a5a3b");
+  s += R(144,240,6,26,"#6b4a2f") + R(182,240,6,26,"#6b4a2f");
+  s += E(156,228,13,6,"#5c4630") + E(178,228,13,6,"#5c4630");
+  /* diff 5: steam curls double */
+  const curls = alt ? [148,160,172,184] : [154,178];
+  for (const x of curls)
+    s += P(`M${x} 218 q-6 -10 0 -18 q6 -8 0 -16`,"none",
+           `stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".9"`);
+  /* cat on the step */
+  const cx=248, cy=262;
+  s += E(cx,cy,17,11,"#e8e2d4") + C(cx+15,cy-9,9,"#e8e2d4");
+  s += P(`M${cx+8} ${cy-16} L${cx+11} ${cy-24} L${cx+15} ${cy-17} Z`,"#e8e2d4");
+  s += P(`M${cx+16} ${cy-17} L${cx+21} ${cy-24} L${cx+23} ${cy-15} Z`,"#e8e2d4");
+  /* diff 6: cat tail curls the other way */
+  s += alt
+    ? P(`M${cx-16} ${cy+2} q-16 -2 -14 -18`,"none",`stroke="#e8e2d4" stroke-width="6" fill="none" stroke-linecap="round"`)
+    : P(`M${cx-16} ${cy+2} q-16 6 -24 -4`,"none",`stroke="#e8e2d4" stroke-width="6" fill="none" stroke-linecap="round"`);
+  s += C(cx+18,cy-10,1.8,"#26352f");
+  /* potted plant by the left door */
+  s += P("M30 268 L58 268 L52 292 L36 292 Z","#b5542f");
+  for (const [dx,dy] of [[-12,-16],[0,-24],[12,-16],[-6,-8],[7,-9]])
+    s += E(44+dx,268+dy,7,11,"#4d8f5a");
+  /* diff 7: flowers appear on the plant */
+  if (alt) for (const [dx,dy] of [[-12,-20],[2,-28],[13,-18]])
+    s += C(44+dx,268+dy,4.5,"#e56b9a",`stroke="#c24d7d" stroke-width="1"`);
+  /* bicycle leaning right */
+  s += C(316,282,12,"none",`stroke="#26352f" stroke-width="3" fill="none"`);
+  s += C(352,282,12,"none",`stroke="#26352f" stroke-width="3" fill="none"`);
+  s += L(316,282,334,260,"#8a5a3b",4) + L(334,260,352,282,"#8a5a3b",4) + L(334,260,330,282,"#8a5a3b",4);
+  return s;
+}
+
+/* ---------- levels: scene + the seven changed spots ---------- */
+const LEVELS = [
+  { name:"滨河小镇", en:"Riverside Town", scene:sceneRiverside, diffs:[
+    {x:52,  y:48,  r:34, label:"太阳的光芒不见了"},
+    {x:352, y:74,  r:30, label:"少了一朵云"},
+    {x:262, y:170, r:26, label:"桥上的灯熄了"},
+    {x:50,  y:126, r:34, label:"屋顶换了颜色"},
+    {x:335, y:158, r:36, label:"窗户亮起了灯"},
+    {x:104, y:162, r:32, label:"树上的果子变色了"},
+    {x:182, y:238, r:30, label:"船帆换了颜色"},
+  ]},
+  { name:"邻里中心", en:"Neighbourhood Centre", scene:sceneCentre, diffs:[
+    {x:200, y:62,  r:26, label:"时钟的指针动了"},
+    {x:200, y:136, r:42, label:"横幅换了颜色和字"},
+    {x:200, y:216, r:40, label:"喷泉喷得更高了"},
+    {x:113, y:272, r:32, label:"自行车换了颜色"},
+    {x:322, y:206, r:40, label:"遮阳伞撑开了"},
+    {x:39,  y:254, r:28, label:"公告栏海报换了"},
+    {x:352, y:278, r:34, label:"花坛开出了粉花"},
+  ]},
+  { name:"老街清晨", en:"Old Street Morning", scene:sceneOldStreet, diffs:[
+    {x:58,  y:159, r:42, label:"遮阳棚条纹变色了"},
+    {x:109, y:140, r:28, label:"招牌上的字换了"},
+    {x:324, y:205, r:30, label:"窗帘拉满了"},
+    {x:200, y:132, r:28, label:"中间的灯笼不见了"},
+    {x:166, y:202, r:36, label:"蒸汽变多了"},
+    {x:226, y:254, r:30, label:"猫尾巴翘起来了"},
+    {x:44,  y:248, r:30, label:"盆栽开花了"},
+  ]},
+];
+
+/* ---------- game state ---------- */
+const $ = id => document.getElementById(id);
+const panels = [$("panelA"), $("panelB")];
+let level = 0, found = new Set(), misses = 0, hints = 3;
+let startedAt = null, elapsed = 0, timerId = null, finished = false;
+let cursor = {x:200, y:150, panel:1, shown:false};
+
+const params = new URLSearchParams(location.search);
+const demoFound = Math.min(6, Math.max(0, parseInt(params.get("found") || "0", 10) || 0));
+if (params.get("level")) level = Math.min(2, Math.max(0, parseInt(params.get("level"), 10) || 0));
+
+function fmt(sec){
+  const m = String(Math.floor(sec/60)).padStart(2,"0");
+  const s = String(sec%60).padStart(2,"0");
+  return `${m}:${s}`;
+}
+function say(text, good=false){
+  const el = $("msg");
+  el.textContent = text;
+  el.className = "msg" + (good ? " good" : "");
+}
+function svgFor(alt){
+  return `<svg viewBox="0 0 ${W} ${H}" role="presentation">${LEVELS[level].scene(alt)}</svg>`;
+}
+function place(el, x, y, size){
+  el.style.left = (x/W*100) + "%";
+  el.style.top = (y/H*100) + "%";
+  el.style.width = (size/W*100) + "%";
+  el.style.aspectRatio = "1";
+}
+function drawMarks(){
+  for (const panel of panels){
+    panel.querySelectorAll(".mark").forEach(n => n.remove());
+    for (const i of found){
+      const d = LEVELS[level].diffs[i];
+      const m = document.createElement("div");
+      m.className = "mark";
+      place(m, d.x, d.y, d.r*1.55);
+      panel.appendChild(m);
+    }
+  }
+}
+function drawCursor(){
+  panels.forEach((panel, i) => {
+    let c = panel.querySelector(".cursor");
+    if (!c){
+      c = document.createElement("div");
+      c.className = "cursor";
+      c.innerHTML = `<span class="ring"></span>`;
+      panel.appendChild(c);
+    }
+    c.style.display = cursor.shown && cursor.panel === i ? "block" : "none";
+    c.style.left = (cursor.x/W*100) + "%";
+    c.style.top = (cursor.y/H*100) + "%";
+  });
+}
+function updateStats(){
+  $("foundN").textContent = found.size;
+  $("remainN").textContent = 7 - found.size;
+  $("missN").textContent = misses;
+  $("hintN").textContent = hints;
+  $("hintBtn").disabled = hints <= 0 || finished;
+  document.querySelectorAll("#tabs button").forEach((b,i)=>{
+    b.classList.toggle("on", i === level);
+  });
+}
+function tick(){
+  if (startedAt) elapsed = Math.floor((Date.now() - startedAt)/1000);
+  $("timeN").textContent = fmt(elapsed);
+}
+function startTimer(){
+  if (startedAt || finished) return;
+  startedAt = Date.now() - elapsed*1000;
+  timerId = setInterval(tick, 500);
+}
+function loadLevel(i, keepDemo=false){
+  level = i;
+  found = new Set();
+  misses = 0; hints = 3; elapsed = 0; finished = false;
+  startedAt = null;
+  if (timerId) clearInterval(timerId);
+  timerId = null;
+  panels[0].innerHTML = svgFor(false);
+  panels[1].innerHTML = svgFor(true);
+  $("nameA").textContent = LEVELS[level].name;
+  $("nameB").textContent = LEVELS[level].en;
+  $("settle").classList.remove("show");
+  if (keepDemo && demoFound){
+    for (let k=0;k<demoFound;k++) found.add(k);
+    elapsed = 42;
+  }
+  drawMarks(); drawCursor(); updateStats(); tick();
+  say(`第 ${level+1} 关「${LEVELS[level].name}」：7 处不同，点任意一张图开始。`);
+}
+function finishLevel(){
+  finished = true;
+  if (timerId) clearInterval(timerId);
+  tick();
+  const score = Math.max(0, 700 - misses*15 - (3-hints)*40 - Math.max(0, elapsed-60)*2);
+  $("settleTitle").textContent = level === 2 ? "全部过关！" : "过关！";
+  $("settleDetail").textContent =
+    `用时 ${fmt(elapsed)} · 失误 ${misses} 次 · 用掉提示 ${3-hints} 次 · 得分 ${score}`;
+  $("nextBtn").textContent = level === 2 ? "再玩一次 ↺" : "下一关 →";
+  $("settle").classList.add("show");
+  say("7 处全找到了，眼力不错。", true);
+  updateStats();
+}
+function guess(x, y, panelEl){
+  if (finished) return;
+  startTimer();
+  const diffs = LEVELS[level].diffs;
+  let best = -1, bestDist = Infinity;
+  diffs.forEach((d,i)=>{
+    const dist = Math.hypot(x-d.x, y-d.y);
+    if (dist < bestDist){ bestDist = dist; best = i; }
+  });
+  if (best >= 0 && bestDist <= diffs[best].r){
+    if (found.has(best)){
+      say("这一处已经找到了，看看别的地方。");
+      return;
+    }
+    found.add(best);
+    drawMarks(); updateStats();
+    if (found.size === 7) finishLevel();
+    else say(`找到了：${diffs[best].label}。还剩 ${7-found.size} 处。`, true);
+  } else {
+    misses++;
+    updateStats();
+    const xMark = document.createElement("div");
+    xMark.className = "miss";
+    xMark.textContent = "✕";
+    xMark.style.left = (x/W*100) + "%";
+    xMark.style.top = (y/H*100) + "%";
+    panelEl.appendChild(xMark);
+    setTimeout(()=>xMark.remove(), 700);
+    panelEl.classList.remove("shake");
+    void panelEl.offsetWidth;
+    panelEl.classList.add("shake");
+    say("这里两张图是一样的，再仔细瞧瞧。");
+  }
+}
+function useHint(){
+  if (finished || hints <= 0) return;
+  startTimer();
+  const rest = LEVELS[level].diffs.map((d,i)=>i).filter(i=>!found.has(i));
+  if (!rest.length) return;
+  hints--;
+  const d = LEVELS[level].diffs[rest[0]];
+  for (const panel of panels){
+    const ring = document.createElement("div");
+    ring.className = "hint-ring";
+    place(ring, d.x, d.y, d.r*1.9);
+    panel.appendChild(ring);
+    setTimeout(()=>ring.remove(), 2500);
+  }
+  updateStats();
+  say(`提示：圈起来的地方有一处不同，还剩 ${hints} 次提示。`);
+}
+
+/* ---------- wiring ---------- */
+LEVELS.forEach((lv,i)=>{
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = `${i+1} ${lv.name}`;
+  b.addEventListener("click", ()=>loadLevel(i));
+  $("tabs").appendChild(b);
+});
+panels.forEach((panel, idx)=>{
+  panel.addEventListener("click", ev=>{
+    const rect = panel.getBoundingClientRect();
+    const x = (ev.clientX - rect.left)/rect.width * W;
+    const y = (ev.clientY - rect.top)/rect.height * H;
+    cursor = {x, y, panel:idx, shown:cursor.shown};
+    guess(x, y, panel);
+  });
+});
+$("hintBtn").addEventListener("click", useHint);
+$("restartBtn").addEventListener("click", ()=>loadLevel(level));
+$("nextBtn").addEventListener("click", ()=>loadLevel(level === 2 ? 0 : level+1));
+document.addEventListener("keydown", ev=>{
+  const step = ev.shiftKey ? 24 : 10;
+  if (ev.key.startsWith("Arrow")){
+    ev.preventDefault();
+    cursor.shown = true;
+    if (ev.key === "ArrowLeft") cursor.x = Math.max(8, cursor.x-step);
+    if (ev.key === "ArrowRight") cursor.x = Math.min(W-8, cursor.x+step);
+    if (ev.key === "ArrowUp") cursor.y = Math.max(8, cursor.y-step);
+    if (ev.key === "ArrowDown") cursor.y = Math.min(H-8, cursor.y+step);
+    drawCursor();
+  } else if (ev.key === "Enter" || ev.key === " "){
+    if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
+    ev.preventDefault();
+    cursor.shown = true;
+    drawCursor();
+    guess(cursor.x, cursor.y, panels[cursor.panel]);
+  } else if (ev.key === "h" || ev.key === "H"){
+    useHint();
+  } else if (ev.key === "r" || ev.key === "R"){
+    loadLevel(level);
+  } else if (["1","2","3"].includes(ev.key)){
+    loadLevel(Number(ev.key)-1);
+  }
+});
+loadLevel(level, true);
+</script>
+</body>
+</html>
